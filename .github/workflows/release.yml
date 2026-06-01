@@ -1,0 +1,28 @@
+name: Attach assets to release
+
+# When a release is published, attach the one-click installer and the plugin
+# itself so the stable URLs work:
+#   https://github.com/superpung/QuotaBar/releases/latest/download/install.sh
+#   https://github.com/superpung/QuotaBar/releases/latest/download/quotabar.5m.py
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload installer and plugin to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            install.sh \
+            plugin/quotabar.5m.py \
+            --clobber

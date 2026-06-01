@@ -41,6 +41,8 @@ instead, which CodexBar does not support.
 
 ```
 plugin/quotabar.5m.py     The plugin. The ".5m" is the SwiftBar refresh interval.
+install.sh               One-click installer; attached to every release.
+.github/workflows/       CI: attaches install.sh + the plugin to each release.
 config.example.json      Copy to ~/.config/quotabar/config.json and edit.
 docs/ARCHITECTURE.md     How the plugin is structured internally.
 docs/DEVELOPMENT.md      Setup, install, test, release.

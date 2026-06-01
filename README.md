@@ -58,32 +58,37 @@ with your tokens.
 
 ## Install
 
-1. Install SwiftBar and pick a plugin folder:
-   ```bash
-   brew install swiftbar
-   ```
+### Quick install (recommended)
 
-2. Clone this repo and create your config:
-   ```bash
-   git clone https://github.com/superpung/QuotaBar.git
-   cd QuotaBar
-   chmod +x plugin/quotabar.5m.py
-   python3 plugin/quotabar.5m.py --init   # writes ~/.config/quotabar/config.json
-   ```
+```bash
+curl -fsSL https://github.com/superpung/QuotaBar/releases/latest/download/install.sh | bash
+```
 
-3. Edit the config and fill in, for each platform:
-   - `base_url` — e.g. `https://relay.example.com`
-   - `user_id` — your numeric user id (on the console settings page)
-   - `access_token` — a System Access Token from *personal settings → Generate
-     System Access Token* (not your `sk-...` relay key)
+This installs SwiftBar (via Homebrew, if it isn't already there), drops the
+plugin into your SwiftBar folder, creates a starter config and opens it for you
+to fill in. Re-run it any time to upgrade — it never overwrites your config.
 
-4. Symlink the plugin into your SwiftBar plugin folder, then SwiftBar → Refresh All:
-   ```bash
-   ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<your-SwiftBar-plugin-folder>/quotabar.5m.py"
-   ```
+Then add at least one platform to the config:
+- `base_url` — e.g. `https://relay.example.com`
+- `user_id` — your numeric user id (on the console settings page)
+- `access_token` — a System Access Token from *personal settings → Generate
+  System Access Token* (not your `sk-...` relay key)
+
+### Manual install
+
+```bash
+brew install --cask swiftbar
+git clone https://github.com/superpung/QuotaBar.git
+cd QuotaBar
+chmod +x plugin/quotabar.5m.py
+python3 plugin/quotabar.5m.py --init   # writes ~/.config/quotabar/config.json
+# then symlink it into your SwiftBar plugin folder and SwiftBar → Refresh All:
+ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<your-SwiftBar-plugin-folder>/quotabar.5m.py"
+```
 
 The `5m` in the filename is the refresh interval; rename to `quotabar.1m.py`,
-`quotabar.10m.py`, etc. to change it (keep it ≥ ~1m, relays rate-limit).
+`quotabar.10m.py`, etc. to change it (keep it ≥ ~1m, relays rate-limit). With the
+quick installer, set `QUOTABAR_REFRESH=1m` before running to do the same.
 
 ## Configuration
 

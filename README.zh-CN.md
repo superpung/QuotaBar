@@ -57,32 +57,36 @@ QuotaBar 会把它们都放进菜单栏——就像
 
 ## 安装
 
-1. 安装 SwiftBar 并选择一个插件文件夹：
-   ```bash
-   brew install swiftbar
-   ```
+### 一键安装（推荐）
 
-2. 克隆仓库并生成配置：
-   ```bash
-   git clone https://github.com/superpung/QuotaBar.git
-   cd QuotaBar
-   chmod +x plugin/quotabar.5m.py
-   python3 plugin/quotabar.5m.py --init   # 生成 ~/.config/quotabar/config.json
-   ```
+```bash
+curl -fsSL https://github.com/superpung/QuotaBar/releases/latest/download/install.sh | bash
+```
 
-3. 编辑配置，为每个平台填写：
-   - `base_url`：例如 `https://relay.example.com`
-   - `user_id`：你的数字用户 ID（在控制台个人设置页可见）
-   - `access_token`：在*个人设置 → 生成系统访问令牌*获取的系统访问令牌
-     （不是你的 `sk-...` 中转密钥）
+脚本会自动安装 SwiftBar（若未安装，用 Homebrew）、把插件放进 SwiftBar 插件文件夹、
+生成一份初始配置并打开供你填写。之后随时重新运行即可升级——不会覆盖你的配置。
 
-4. 把插件软链接到 SwiftBar 插件文件夹，然后在 SwiftBar 中点 Refresh All：
-   ```bash
-   ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<你的-SwiftBar-插件文件夹>/quotabar.5m.py"
-   ```
+随后在配置里至少填入一个平台：
+- `base_url`：例如 `https://relay.example.com`
+- `user_id`：你的数字用户 ID（在控制台个人设置页可见）
+- `access_token`：在*个人设置 → 生成系统访问令牌*获取的系统访问令牌
+  （不是你的 `sk-...` 中转密钥）
+
+### 手动安装
+
+```bash
+brew install --cask swiftbar
+git clone https://github.com/superpung/QuotaBar.git
+cd QuotaBar
+chmod +x plugin/quotabar.5m.py
+python3 plugin/quotabar.5m.py --init   # 生成 ~/.config/quotabar/config.json
+# 然后软链接到 SwiftBar 插件文件夹，并在 SwiftBar 中点 Refresh All：
+ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<你的-SwiftBar-插件文件夹>/quotabar.5m.py"
+```
 
 文件名里的 `5m` 是刷新间隔；改名为 `quotabar.1m.py`、`quotabar.10m.py` 等即可调整
-（建议不低于约 1 分钟，中转站有限流）。
+（建议不低于约 1 分钟，中转站有限流）。用一键安装时，运行前设置
+`QUOTABAR_REFRESH=1m` 可达到同样效果。
 
 ## 配置
 

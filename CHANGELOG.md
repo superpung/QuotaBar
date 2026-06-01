@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- One-click `install.sh`, attached to every release. It installs SwiftBar (if
+  needed), drops the plugin into your SwiftBar folder, scaffolds a config and
+  refreshes — `curl -fsSL .../releases/latest/download/install.sh | bash`. A
+  GitHub Actions workflow attaches the installer and plugin to each release.
+
 ## [0.5.0] - 2026-06-01
 
 ### Changed
