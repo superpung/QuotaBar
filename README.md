@@ -28,33 +28,9 @@ with your tokens.
 
 ## Screenshot
 
-```
- $12.47
- ─────────────────────────────
- QuotaBar
- Relay A          $12.47
-   Remaining: $12.47
-   Used: $2.40
-   Requests: 4,821
-   Group: vip
-   ── Today
-        Spent: $0.17
-        RPM 12   TPM 3,400
-   ── Usage
-        Last 7d  ▂▁▁▄▂▂█  $0.75
-        Month    $2.34
-   ── Recent activity
-        gpt-4o  $0.003
-            1,200↑ 300↓ · 1m ago
-   ── API Tokens (2)
-        prod  $1.00
-            expires in 2d
-   ── Open console · new-api v0.8.x
- ─────────────────────────────
- Total balance: $12.47
- Today usage: $0.17
- Refresh · Edit config
-```
+<p align="center">
+  <img src="assets/preview.jpg" alt="QuotaBar in the macOS menu bar, with the dropdown open showing two gateways, balances, today's usage, a 7-day sparkline, recent activity and API tokens." width="760">
+</p>
 
 ## Install
 

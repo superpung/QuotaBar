@@ -27,33 +27,9 @@ QuotaBar 会把它们都放进菜单栏——就像
 
 ## 截图
 
-```
- $12.47
- ─────────────────────────────
- QuotaBar
- Relay A          $12.47
-   Remaining: $12.47
-   Used: $2.40
-   Requests: 4,821
-   Group: vip
-   ── Today
-        Spent: $0.17
-        RPM 12   TPM 3,400
-   ── Usage
-        Last 7d  ▂▁▁▄▂▂█  $0.75
-        Month    $2.34
-   ── Recent activity
-        gpt-4o  $0.003
-            1,200↑ 300↓ · 1m ago
-   ── API Tokens (2)
-        prod  $1.00
-            expires in 2d
-   ── Open console · new-api v0.8.x
- ─────────────────────────────
- Total balance: $12.47
- Today usage: $0.17
- Refresh · Edit config
-```
+<p align="center">
+  <img src="assets/preview.jpg" alt="QuotaBar 显示在 macOS 菜单栏，展开的下拉菜单中可见两个中转站、余额、今日用量、近 7 天迷你折线图、最近活动和 API 令牌。" width="760">
+</p>
 
 ## 安装
 
