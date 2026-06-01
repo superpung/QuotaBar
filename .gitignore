@@ -1,0 +1,38 @@
+# ----- Secrets / local config (NEVER commit) -----
+# Real config carries System Access Tokens.
+config.json
+config.local.json
+*.local.json
+.env
+.env.*
+
+# ----- Claude Code / AI agent local state -----
+# Personal, machine-specific, or potentially secret-bearing. See README
+# "Open-sourcing & file hygiene". CLAUDE.md / AGENTS.md are intentionally NOT
+# ignored — they are meant to be shared.
+.claude/settings.local.json
+.claude/*.local.json
+.claude/scheduled_tasks.json
+.claude/projects/
+.claude/todos/
+.claude/shell-snapshots/
+.claude/statsig/
+.claude/memory/
+.claude/worktrees/
+
+# ----- Python -----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ----- macOS -----
+.DS_Store
+.AppleDouble
+Icon?
+
+# ----- Editor -----
+.vscode/
+.idea/
+*.swp

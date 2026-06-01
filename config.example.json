@@ -1,0 +1,30 @@
+{
+  "display": {
+    "menu_bar": "total",
+    "menu_bar_platform": "",
+    "currency_symbol": "$",
+    "low_balance_threshold": 5.0,
+    "recent_logs": 5,
+    "show_tokens": true,
+    "show_sparkline": true,
+    "sparkline_days": 7
+  },
+  "platforms": [
+    {
+      "name": "My Relay",
+      "base_url": "https://relay.example.com",
+      "user_id": 1,
+      "access_token": "PUT-YOUR-SYSTEM-ACCESS-TOKEN-HERE",
+      "enabled": true,
+      "currency_symbol": "$"
+    },
+    {
+      "name": "Backup Relay",
+      "base_url": "https://another-newapi.example.net",
+      "user_id": 7,
+      "access_token": "PUT-YOUR-SYSTEM-ACCESS-TOKEN-HERE",
+      "enabled": false,
+      "currency_symbol": "$"
+    }
+  ]
+}

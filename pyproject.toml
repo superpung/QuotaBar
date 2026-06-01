@@ -1,0 +1,11 @@
+# Project tooling configuration for QuotaBar.
+# The plugin is a single standard-library script; this only configures linters.
+
+[tool.pylint.basic]
+# SwiftBar requires plugin files to be named "<name>.<interval>.py"
+# (e.g. quotabar.5m.py), which is not a valid snake_case module name.
+# Allow the dotted/interval filename form.
+module-rgx = "[a-z0-9._-]+$"
+
+[tool.pylint.format]
+max-line-length = 120
