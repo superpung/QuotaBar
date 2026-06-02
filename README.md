@@ -94,6 +94,10 @@ platforms you configure, and sends no telemetry.
 - [docs/NEWAPI_API.md](docs/NEWAPI_API.md) — the new-api endpoints used
 - [AGENTS.md](AGENTS.md) — guidance for contributors and AI agents
 
+## Related Links
+
+- [LINUX DO](https://linux.do) - A new ideal community
+
 ## License
 
 [MIT](LICENSE) © 2026 Super Lee. Not affiliated with new-api, SwiftBar or CodexBar.
