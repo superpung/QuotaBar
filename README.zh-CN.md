@@ -91,6 +91,10 @@ ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<你的-SwiftBar-插件文件夹>/qu
 - [docs/NEWAPI_API.md](docs/NEWAPI_API.md) —— 使用到的 new-api 接口
 - [AGENTS.md](AGENTS.md) —— 面向贡献者和 AI 智能体的指引
 
+## 相关链接
+
+- [LINUX DO](https://linux.do) - 新的理想型社区
+
 ## 许可证
 
 [MIT](LICENSE) © 2026 Super Lee。与 new-api、SwiftBar、CodexBar 均无隶属关系。
