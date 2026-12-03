@@ -12,7 +12,7 @@ new-api 是可自部署的 LLM API 网关（中转站）。QuotaBar 可以在一
 它是基于 [SwiftBar](https://github.com/swiftbar/SwiftBar) 的单个零依赖 Python 文件——
 在把令牌交给它之前，你可以先把它读一遍。
 
-> v0.5.0 · 只读：不会修改你中转站上的任何数据。
+> v0.6.0 · 只读：不会修改你中转站上的任何数据。
 
 ## 功能
 

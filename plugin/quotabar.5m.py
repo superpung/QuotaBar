@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 #
 # <xbar.title>QuotaBar</xbar.title>
-# <xbar.version>v0.5.0</xbar.version>
+# <xbar.version>v0.6.0</xbar.version>
 # <xbar.author>Super Lee</xbar.author>
 # <xbar.author.github>superpung</xbar.author.github>
 # <xbar.desc>Monitor quota and usage across new-api and custom platforms in the macOS menu bar.</xbar.desc>
@@ -45,7 +45,7 @@ from pathlib import Path
 # Constants & configuration                                                   #
 # --------------------------------------------------------------------------- #
 
-PLUGIN_VERSION = "0.5.0"
+PLUGIN_VERSION = "0.6.0"
 REPO_URL = "https://github.com/superpung/QuotaBar"
 
 # new-api stores quota as integer "units"; this is the default amount of units

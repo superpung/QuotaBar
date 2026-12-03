@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 - Platform adapters selected by `platforms[].type`, with AIHubMix account
   balances, API tokens, and available model counts in the shared menu.
@@ -106,7 +108,8 @@ All notable changes to this project are documented here. The format is based on
 - `--init` to scaffold `~/.config/quotabar/config.json` (mode 0600).
 - Graceful per-platform error isolation; the menu never goes blank.
 
-[Unreleased]: https://github.com/superpung/QuotaBar/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/superpung/QuotaBar/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/superpung/QuotaBar/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/superpung/QuotaBar/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/superpung/QuotaBar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/superpung/QuotaBar/compare/v0.2.0...v0.3.0

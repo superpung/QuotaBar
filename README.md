@@ -14,7 +14,7 @@ It is a single dependency-free Python file built on
 [SwiftBar](https://github.com/swiftbar/SwiftBar) — read it before trusting it
 with your tokens.
 
-> v0.5.0 · read-only: it never changes anything on your relays.
+> v0.6.0 · read-only: it never changes anything on your relays.
 
 ## Features
 
