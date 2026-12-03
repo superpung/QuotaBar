@@ -5,7 +5,7 @@
 # <xbar.version>v0.5.0</xbar.version>
 # <xbar.author>Super Lee</xbar.author>
 # <xbar.author.github>superpung</xbar.author.github>
-# <xbar.desc>Monitor quota, usage and logs across multiple new-api platforms in the macOS menu bar.</xbar.desc>
+# <xbar.desc>Monitor quota and usage across new-api and custom platforms in the macOS menu bar.</xbar.desc>
 # <xbar.dependencies>python3</xbar.dependencies>
 # <xbar.abouturl>https://github.com/superpung/QuotaBar</xbar.abouturl>
 #
@@ -15,28 +15,31 @@
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 # <swiftbar.hideSwiftBar>true</swiftbar.hideSwiftBar>
 # <swiftbar.environment>[QUOTABAR_CONFIG=]</swiftbar.environment>
-"""QuotaBar — a single-file SwiftBar plugin for new-api.
+"""QuotaBar — a single-file SwiftBar plugin for new-api and custom platforms.
 
-Shows the balance, usage, recent logs and API tokens of one or more new-api
-(https://github.com/QuantumNous/new-api) platforms in the macOS menu bar.
-
-Each platform authenticates against the new-api *management* API with two
-headers: ``Authorization`` (a System Access Token) and ``New-Api-User`` (the
-numeric user id). The file is intentionally self-contained (standard library
-only, no local imports) so installing is "copy one file" into SwiftBar's
-plugin folder.
+Each provider fetches account data from its management API. The file is
+self-contained so installation in SwiftBar consists of copying one file.
 """
 
+import hashlib
+import http.client
 import json
+import math
 import os
+import re
 import sys
+import tempfile
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from functools import partial
+from pathlib import Path
 
 # --------------------------------------------------------------------------- #
 # Constants & configuration                                                   #
@@ -71,9 +74,6 @@ SIZE_DETAIL = 12
 # Sparkline ramp, low -> high.
 SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
 
-# Narrow menu-bar icon (the balance text sits next to it, so keep it slim).
-MENUBAR_ICON = "bolt.fill"
-
 # Max display width (in monospaced cells) for each aligned name column. Names
 # longer than the cap are truncated with an ellipsis; shorter ones are padded.
 NAME_CAP_PLATFORM = 24
@@ -94,11 +94,11 @@ def config_path():
 # platform's /api/status, so they are not written here.
 EXAMPLE_CONFIG = {
     "display": {
-        "menu_bar": "total",  # total | platform | lowest | count | icon
+        "menu_bar": "recent",  # recent | total | platform | lowest | count | icon
         "menu_bar_platform": "",  # platform name to show when menu_bar == "platform"
         "currency_symbol": "$",
         "low_balance_threshold": 5.0,  # warn (orange) below this currency value
-        "recent_logs": 5,  # recent log rows per platform (0 disables)
+        "recent_logs": 5,  # recent log rows per platform (0 hides the rows)
         "show_tokens": True,
         "show_sparkline": True,  # 7-day spend sparkline per platform
         "sparkline_days": 7,
@@ -110,7 +110,8 @@ EXAMPLE_CONFIG = {
             "user_id": 1,
             "access_token": "PUT-YOUR-SYSTEM-ACCESS-TOKEN-HERE",
             "enabled": True,
-        }
+        },
+        {"type": "aihubmix", "name": "AIHubMix", "enabled": False},
     ],
 }
 
@@ -141,47 +142,58 @@ def write_example_config():
 
 
 # --------------------------------------------------------------------------- #
-# new-api HTTP client                                                         #
+# Management API clients                                                     #
 # --------------------------------------------------------------------------- #
 
 
 class ApiError(Exception):
     """A failed management-API request (transport, HTTP, or business error)."""
 
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
-def api_get(platform, route, params=None):
-    """GET a management endpoint and return the decoded ``data`` field.
 
-    Raises ApiError on transport/HTTP/business errors.
-    """
-    url = platform["base_url"].rstrip("/") + route
+def api_request(base_url, route, params):
+    url = base_url.rstrip("/") + route
     if params:
         url += "?" + urllib.parse.urlencode(params)
-
     req = urllib.request.Request(url, method="GET")
-    req.add_header("Authorization", str(platform["access_token"]))
-    req.add_header("New-Api-User", str(platform["user_id"]))
     req.add_header("Accept", "application/json")
     req.add_header("User-Agent", f"QuotaBar/{PLUGIN_VERSION}")
+    return req
 
+
+def request_data(req, open_url, *, show_error_details=True):
+    """Return the data from a management API response envelope."""
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+        with open_url(req, timeout=HTTP_TIMEOUT) as resp:
             raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
-        raise ApiError(f"HTTP {exc.code}") from exc
-    except urllib.error.URLError as exc:
-        raise ApiError(f"{getattr(exc, 'reason', exc)}") from exc
-    except (TimeoutError, OSError) as exc:
-        raise ApiError(f"{exc}") from exc
+        raise ApiError(f"HTTP {exc.code}", status=exc.code) from exc
+    except (http.client.HTTPException, OSError) as exc:
+        message = str(getattr(exc, "reason", exc)) if show_error_details else "Connection failed"
+        raise ApiError(message) from exc
 
     try:
         body = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise ApiError("non-JSON response") from exc
 
-    if not body.get("success", False):
-        raise ApiError(body.get("message") or "request failed")
+    if not isinstance(body, dict):
+        raise ApiError("invalid API response")
+    if body.get("success") is not True:
+        message = body.get("message") if show_error_details else None
+        raise ApiError(message or "request failed")
     return body.get("data")
+
+
+def api_get(platform, route, params=None):
+    """GET a new-api management endpoint and return its data."""
+    req = api_request(platform["base_url"], route, params)
+    req.add_header("Authorization", str(platform["access_token"]))
+    req.add_header("New-Api-User", str(platform["user_id"]))
+    return request_data(req, urllib.request.urlopen)
 
 
 def try_get(platform, route, params=None):
@@ -264,34 +276,42 @@ def fetch_items(platform, route, params, enabled=True):
     return None if page is None else (page.get("items") or [])
 
 
-def fetch_platform(platform, display):
-    """Collect everything we want to show for a single platform.
+def latest_activity(rows, field):
+    """Find the latest valid Unix timestamp in a provider's activity records."""
+    if not isinstance(rows, list):
+        return 0
+    newest = 0
+    now = time.time()
+    for row in rows:
+        try:
+            value = row[field]
+            if isinstance(value, bool):
+                continue
+            timestamp = int(value)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if newest < timestamp <= now:
+            newest = timestamp
+    return newest
 
-    Only the /api/user/self call is fatal — every other section degrades to
-    "unavailable" so one slow endpoint can't blank a row.
-    """
-    result = {
-        "name": platform.get("name", platform.get("base_url", "platform")),
-        "base_url": platform.get("base_url", "").rstrip("/"),
-        "ok": False,
-        "error": None,
-    }
 
+def fetch_new_api(platform, display, result):
+    """Fill the platform result from the new-api management API."""
     for field in ("base_url", "user_id", "access_token"):
         if not platform.get(field):
-            result["error"] = f"config missing '{field}'"
-            return result
+            raise ApiError(f"config missing '{field}'")
 
     # Public status (version + currency settings); auto-detects display values.
-    result["status"] = try_get(platform, "/api/status")
-    result["unit"], result["symbol"], result["name"] = resolve_unit_symbol_name(platform, result["status"], display)
+    status = try_get(platform, "/api/status")
+    result["unit"], result["symbol"], result["name"] = resolve_unit_symbol_name(platform, status, display)
+    if status and status.get("version"):
+        result["version_label"] = f"new-api {status['version']}"
 
     # Current user is the only fatal call.
-    try:
-        result["self"] = api_get(platform, "/api/user/self")
-    except ApiError as exc:
-        result["error"] = str(exc)
-        return result
+    account = api_get(platform, "/api/user/self")
+    if not isinstance(account, dict):
+        raise ApiError("invalid account response")
+    result["account"] = account
 
     start_ts, end_ts = day_bounds(0)
     result["today"] = try_get(
@@ -300,17 +320,16 @@ def fetch_platform(platform, display):
     usage = fetch_usage(platform, display)
     result["series"] = usage["series"] if usage else None
     result["month_total"] = usage["month_total"] if usage else None
-    result["logs"] = fetch_items(
-        platform,
-        "/api/log/self",
-        {"p": 1, "page_size": int(display.get("recent_logs", 5)), "type": 2},
-        enabled=int(display.get("recent_logs", 5)) > 0,
+    log_count = int(display.get("recent_logs", 5))
+    logs = fetch_items(platform, "/api/log/self", {"p": 1, "page_size": max(1, log_count), "type": 2})
+    result["logs"] = logs if log_count > 0 else []
+    last_used = latest_activity(logs, "created_at")
+    show_tokens = display.get("show_tokens", True)
+    tokens = fetch_items(
+        platform, "/api/token/", {"p": 1, "size": 100}, enabled=show_tokens or not last_used
     )
-    result["tokens"] = fetch_items(
-        platform, "/api/token/", {"p": 1, "size": 100}, enabled=display.get("show_tokens", True)
-    )
-    result["ok"] = True
-    return result
+    result["tokens"] = tokens if show_tokens else []
+    result["last_used"] = last_used or latest_activity(tokens, "accessed_time")
 
 
 def daily_spend_series(rows, days):
@@ -324,6 +343,260 @@ def daily_spend_series(rows, days):
             continue
         buckets[day] += int(row.get("quota", 0) or 0)
     return [buckets[today - timedelta(days=offset)] for offset in range(days - 1, -1, -1)]
+
+
+# --------------------------------------------------------------------------- #
+# AIHubMix provider                                                           #
+# --------------------------------------------------------------------------- #
+
+AIHUBMIX_CONSOLE = "https://console.aihubmix.com"
+AIHUBMIX_KEY_LIMIT = 100
+AIHUBMIX_MODEL_TTL = 6 * 3600
+
+
+def aihubmix_credentials(platform):
+    """Use the same default Manage Key sources as the official CLI."""
+    path = platform.get("credentials_file") or "~/.aihubmix/config.json"
+    try:
+        saved = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+
+    env_name = platform.get("token_env")
+    if env_name:
+        token = os.environ.get(env_name, "")
+        if not token.strip():
+            raise ApiError(f"Set the Manage Key environment variable {env_name}")
+    elif platform.get("credentials_file"):
+        token = saved.get("token")
+    else:
+        token = os.environ.get("AIHUBMIX_TOKEN", "").strip() or saved.get("token")
+    if not isinstance(token, str) or not token.strip():
+        raise ApiError("Manage Key missing. Run aihubmix login or configure credentials.")
+
+    base_url = (platform.get("base_url") or saved.get("base_url") or "https://aihubmix.com").rstrip("/")
+    url = urllib.parse.urlsplit(base_url)
+    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+        raise ApiError("AIHubMix base_url must be an HTTPS API URL")
+    return base_url, token.strip()
+
+
+def aihubmix_get(base_url, token, open_url, route, params=None):
+    req = api_request(base_url, route, params)
+    # The official CLI uses the raw Manage Key. Keep it off redirect requests.
+    req.add_unredirected_header("Authorization", token)
+    req.add_header("Content-Type", "application/json")
+    return request_data(req, open_url, show_error_details=False)
+
+
+def aihubmix_quota(value):
+    number = float(value)
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError("Invalid quota")
+    return number
+
+
+def aihubmix_integer(value):
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("Invalid integer") from exc
+    if not number.is_finite() or number.copy_abs() >= 10**19 or number != number.to_integral_value():
+        raise ValueError("Invalid integer")
+    return int(number)
+
+
+def aihubmix_fields(data, fields):
+    """Whitelist display fields before data reaches the menu or cache."""
+    if not isinstance(data, dict):
+        raise ValueError("Invalid AIHubMix data")
+    return {key: convert(data[key]) for key, convert in fields.items() if data.get(key) is not None}
+
+
+def aihubmix_account(data):
+    account = aihubmix_fields(data, {
+        "quota": aihubmix_quota, "used_quota": aihubmix_quota,
+        "quota_remind_threshold": aihubmix_quota, "request_count": aihubmix_integer,
+        "status": aihubmix_integer, "username": sanitize, "display_name": sanitize, "group": sanitize,
+    })
+    if "quota" not in account or account.get("request_count", 0) < 0:
+        raise ValueError("Invalid account data")
+    if isinstance(data.get("notify"), bool):
+        account["notify"] = data["notify"]
+    return account
+
+
+def aihubmix_tokens(data):
+    if not isinstance(data, list):
+        raise ValueError("Invalid token list")
+    tokens = []
+    for item in data[:AIHUBMIX_KEY_LIMIT]:
+        token = aihubmix_fields(item, {
+            "name": sanitize, "status": aihubmix_integer, "expired_time": aihubmix_integer,
+            "accessed_time": aihubmix_integer, "used_quota": aihubmix_quota,
+            "remain_quota": aihubmix_quota, "models": sanitize,
+        })
+        token["unlimited_quota"] = item.get("unlimited_quota") is True or token.get("remain_quota") == -1
+        tokens.append(token)
+    return sorted(tokens, key=lambda token: token.get("used_quota", 0), reverse=True)
+
+
+def aihubmix_model_count(data):
+    if not isinstance(data, list) or any(not isinstance(row, dict) or not isinstance(row.get("model"), str)
+                                         for row in data):
+        raise ValueError("Invalid model list")
+    return len({row["model"] for row in data})
+
+
+def aihubmix_cache_path(base_url, token):
+    # Scope cached account data to the credential and server that produced it.
+    key = hashlib.sha256(json.dumps([base_url, token]).encode()).hexdigest()
+    root = os.environ.get("SWIFTBAR_PLUGIN_CACHE_PATH") or os.environ.get("XDG_CACHE_HOME")
+    root = Path(root).expanduser() if root else Path.home() / "Library" / "Caches"
+    return root / "quotabar" / f"aihubmix-{key}.json"
+
+
+def load_aihubmix_cache(path):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    cache = {}
+    if isinstance(saved, dict):
+        for key, convert in (("account", aihubmix_account), ("tokens", aihubmix_tokens),
+                             ("model_count", aihubmix_integer)):
+            try:
+                entry = saved[key]
+                updated = float(entry["updated"])
+                if 0 < updated <= time.time():
+                    cache[key] = {"data": convert(entry["data"]), "updated": updated}
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+    return cache
+
+
+def save_aihubmix_cache(path, cache):
+    temp_path = None
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            temp_path = Path(handle.name)
+            json.dump(cache, handle)
+        temp_path.replace(path)
+    except OSError:
+        pass  # A cache failure should not hide a live result.
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def fetch_aihubmix_detail(get, route, params, convert):
+    try:
+        data = convert(get(route, params))
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ApiError("invalid AIHubMix response") from exc
+    return {"data": data, "updated": time.time()}
+
+
+def collect_aihubmix_details(get, cache, result):
+    details = {
+        "model_count": ("/api/user/available_models", None, aihubmix_model_count),
+        "tokens": ("/api/token/", {"num": AIHUBMIX_KEY_LIMIT}, aihubmix_tokens),
+    }
+    models = cache.get("model_count")
+    if models and time.time() - models["updated"] < AIHUBMIX_MODEL_TTL:
+        result["model_count"] = models["data"]
+        details.pop("model_count")
+    with ThreadPoolExecutor(max_workers=len(details)) as pool:
+        pending = {field: pool.submit(fetch_aihubmix_detail, get, *request) for field, request in details.items()}
+        for field, future in pending.items():
+            try:
+                cache[field] = future.result()
+            except ApiError as exc:
+                if exc.status in (401, 403):
+                    cache.pop(field, None)
+                result[f"{field}_cached"] = field in cache
+            result[field] = cache[field]["data"] if field in cache else None
+
+
+def fetch_aihubmix(platform, display, result):
+    """Fill the platform result from AIHubMix's read-only CLI endpoints."""
+    result.update(name=platform.get("name") or "AIHubMix", console_url=AIHUBMIX_CONSOLE,
+                  unit=DEFAULT_QUOTA_PER_UNIT, symbol="$", tokens_limit=AIHUBMIX_KEY_LIMIT,
+                  links=[("Manage Key settings", AIHUBMIX_CONSOLE + "/setting"),
+                         ("AIHubMix CLI help", "https://docs.aihubmix.com/cn/api/aihubmix-cli")])
+    base_url, token = aihubmix_credentials(platform)
+    open_url = urllib.request.urlopen
+    proxy = platform.get("proxy_url")
+    if proxy:
+        open_url = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy})).open
+    get = partial(aihubmix_get, base_url, token, open_url)
+    cache_path = aihubmix_cache_path(base_url, token)
+    cache = load_aihubmix_cache(cache_path)
+    cached_account = cache.get("account")
+    try:
+        account = fetch_aihubmix_detail(get, "/api/user/self", None, aihubmix_account)
+    except ApiError as exc:
+        if exc.status == 401:
+            raise ApiError("Manage Key expired or invalid. Run aihubmix login.") from exc
+        if exc.status == 403:
+            raise ApiError("Manage Key lacks account access.") from exc
+        if cached_account is None:
+            raise
+        result["account"] = cached_account["data"]
+        result["warning"] = f"{exc}. Showing cached account ({fmt_age(cached_account['updated'])})."
+        for field in ("tokens", "model_count"):
+            entry = cache.get(field)
+            result[field] = entry["data"] if entry else None
+            result[f"{field}_cached"] = entry is not None
+    else:
+        result["account"] = account["data"]
+        if cached_account and cached_account["data"].get("username") != account["data"].get("username"):
+            cache = {}
+        cache["account"] = account
+        collect_aihubmix_details(get, cache, result)
+        save_aihubmix_cache(cache_path, cache)
+
+    result["last_used"] = latest_activity(result.get("tokens"), "accessed_time")
+    if not display.get("show_tokens", True):
+        result.pop("tokens", None)
+
+
+# All adapters populate the result fields consumed by the shared menu.
+PLATFORM_FETCHERS = {"new-api": fetch_new_api, "aihubmix": fetch_aihubmix}
+
+
+def fetch_platform(platform, display):
+    """Dispatch by type and contain configuration and data errors to one platform."""
+    if not isinstance(platform, dict):
+        return {"name": "Platform", "ok": False, "error": "Platform config must be an object"}
+    kind = platform.get("type", "new-api")
+    result = {
+        "name": sanitize(platform.get("name") or platform.get("base_url") or kind) or "Platform",
+        "console_url": platform.get("base_url") if kind == "new-api" else None,
+        "ok": False,
+    }
+    fetch = PLATFORM_FETCHERS.get(kind) if isinstance(kind, str) else None
+    if fetch is None:
+        return dict(result, error=f"Unsupported platform type: {sanitize(kind)}")
+    try:
+        fetch(platform, display, result)
+        balance = platform_balance(result)
+        if not math.isfinite(balance):
+            raise ValueError("Invalid balance")
+    except ApiError as exc:
+        result["error"] = str(exc)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        result["error"] = "Invalid platform configuration or API data"
+    else:
+        result["name"] = sanitize(result["name"])
+        result["ok"] = True
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -497,12 +770,30 @@ def balance_color(remaining_usd, threshold):
 
 def platform_balance(result):
     """Remaining balance of one result in its configured currency."""
-    return result["self"].get("quota", 0) / result.get("unit", DEFAULT_QUOTA_PER_UNIT)
+    return result["account"].get("quota", 0) / result.get("unit", DEFAULT_QUOTA_PER_UNIT)
+
+
+def platform_abbreviation(name):
+    """Use initials for names like 4Router and a short prefix for single words."""
+    if name.startswith(("http://", "https://")):
+        try:
+            host = urllib.parse.urlsplit(name).hostname or ""
+        except ValueError:
+            host = ""
+        name = next((label for label in host.split(".") if label and label not in ("www", "api")), host)
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    parts = re.findall(r"[^\W\d_]+|\d+", name)
+    if not parts:
+        return "QB"
+    if len(parts) == 1:
+        word = parts[0].upper()
+        return word[:3 if word.isascii() else 2]
+    return "".join(part if part.isdecimal() else part[0].upper() for part in parts)[:4]
 
 
 def render_no_config(error):
     """Render the setup screen shown when no (valid) config exists."""
-    line("QuotaBar", sfimage=MENUBAR_ICON)
+    line("QuotaBar")
     sep()
     path = config_path()
     plugin = os.environ.get("SWIFTBAR_PLUGIN_PATH", "")
@@ -523,16 +814,33 @@ def render_no_config(error):
 
 def render_account(result):
     """Render the remaining/used/requests/group/user block."""
-    user = result["self"] or {}
+    user = result["account"]
     line(f"Remaining: {money_of(result, user.get('quota', 0))}", level=1, font=MONO, size=SIZE_BODY)
-    line(f"Used: {money_of(result, user.get('used_quota', 0))}", level=1, font=MONO, size=SIZE_BODY)
-    line(f"Requests: {fmt_int(user.get('request_count', 0))}", level=1, font=MONO, size=SIZE_BODY)
+    used, requests = user.get("used_quota"), user.get("request_count")
+    if used is not None:
+        line(f"Used: {money_of(result, used)}", level=1, font=MONO, size=SIZE_BODY)
+    if requests is not None:
+        line(f"Requests: {fmt_int(requests)}", level=1, font=MONO, size=SIZE_BODY)
     group = user.get("group", "")
     if group:
         line(f"Group: {group}", level=1, font=MONO, size=SIZE_BODY)
     label = user.get("display_name") or user.get("username") or ""
     if label:
         line(f"User: {label}", level=1, font=MONO, size=SIZE_BODY)
+    if user.get("status", 1) != 1:
+        line("Account inactive", level=1, color=COLOR_BAD)
+    if user.get("quota_remind_threshold") is not None:
+        threshold = money_of(result, user["quota_remind_threshold"])
+        line(f"Low balance alert: {threshold}", level=1, color=COLOR_MUTED)
+    if isinstance(user.get("notify"), bool):
+        enabled = "on" if user["notify"] else "off"
+        line(f"Email alerts: {enabled}", level=1, color=COLOR_MUTED)
+    if "model_count" in result:
+        count = result["model_count"]
+        label = "Model list unavailable" if count is None else f"Available models: {fmt_int(count)}"
+        if result.get("model_count_cached"):
+            label += " · cached"
+        line(label, level=1, color=COLOR_MUTED)
 
 
 def render_today(result):
@@ -564,7 +872,7 @@ def render_usage(result):
 
 def render_recent(result):
     """Render the recent-activity log rows, aligned model + cost."""
-    logs = result.get("logs")
+    logs = result.get("logs", [])
     if logs is None:
         line("Recent activity unavailable", level=1, color=COLOR_MUTED)
         return
@@ -585,21 +893,58 @@ def render_recent(result):
 def render_tokens(result):
     """Render the API-token rows, aligned name + remaining balance."""
     tokens = result["tokens"]
-    line(f"API Tokens ({len(tokens)})", level=1, color=COLOR_MUTED)
+    if tokens is None:
+        line("API tokens unavailable", level=1, color=COLOR_MUTED)
+        return
+    count = f"{len(tokens)}+" if len(tokens) == result.get("tokens_limit") else str(len(tokens))
+    cache_label = " · cached" if result.get("tokens_cached") else ""
+    line(f"API Tokens ({count}){cache_label}", level=1, color=COLOR_MUTED)
     names = [tok.get("name") or "(unnamed)" for tok in tokens]
     width = align_width(names, NAME_CAP_TOKEN)
     for tok, name in zip(tokens, names):
         status = tok.get("status", 1)
-        balance = "∞" if tok.get("unlimited_quota") else money_of(result, tok.get("remain_quota", 0))
-        mark = "" if status == 1 else "  ⏸"  # disabled/expired tokens get a pause glyph
-        color = None if status == 1 else COLOR_MUTED
+        try:
+            expiry = int(tok.get("expired_time", -1))
+        except (TypeError, ValueError, OverflowError):
+            expiry = -1
+        quota = tok.get("remain_quota")
+        unlimited = tok.get("unlimited_quota", False)
+        balance = "∞" if unlimited else money_of(result, quota)
+        mark, color = token_state(status, expiry, None if unlimited else quota)
         line(f"{col(name, width)}  {balance}{mark}", level=1, color=color, font=MONO, size=SIZE_BODY)
-        # Expiry countdown (expired_time == -1 means "never").
-        expiry = tok.get("expired_time", -1)
-        if status == 1 and expiry and expiry != -1:
+        if expiry > 0:
             until = fmt_until(expiry)
-            if until:
+            if until and until != "expired":
                 line(f"expires {until}", level=2, color=COLOR_MUTED, font=MONO, size=SIZE_DETAIL)
+        if tok.get("used_quota") is not None:
+            line(f"Used: {money_of(result, tok['used_quota'])}", level=2, color=COLOR_MUTED)
+        accessed = tok.get("accessed_time") or 0
+        if accessed > 0:
+            line(f"Last used: {fmt_age(accessed)}", level=2, color=COLOR_MUTED)
+        if tok.get("models"):
+            line(f"Models: {tok['models']}", level=2, color=COLOR_MUTED, length=65)
+
+
+def token_state(status, expiry, remaining):
+    now = time.time()
+    if status == 3 or 0 < expiry <= now:
+        return " · expired", COLOR_BAD
+    if status == 4 or (status == 1 and remaining is not None and remaining <= 0):
+        return " · exhausted", COLOR_BAD
+    if status != 1:
+        return "  ⏸", COLOR_MUTED
+    if now < expiry <= now + 7 * 86400:
+        return " · expiring soon", COLOR_WARN
+    return "", None
+
+
+def render_platform_links(result):
+    if result.get("console_url"):
+        line("Open console", level=1, href=result["console_url"])
+    for label, url in result.get("links", []):
+        line(label, level=1, href=url)
+    if result.get("version_label"):
+        line(result["version_label"], level=1, color=COLOR_MUTED)
 
 
 def render_platform(result, display, name_width):
@@ -607,31 +952,40 @@ def render_platform(result, display, name_width):
     if not result["ok"]:
         line(f"{col(result['name'], name_width)}  ⚠️", color=COLOR_BAD, font=MONO, size=SIZE_BODY)
         line(sanitize(result["error"]), level=1, color=COLOR_MUTED)
-        if result["base_url"]:
-            line("Open console", level=1, href=result["base_url"])
+        render_platform_links(result)
         return
 
-    remaining = (result["self"] or {}).get("quota", 0)
+    account = result["account"]
+    remaining = account.get("quota", 0)
     threshold = float(display.get("low_balance_threshold", 5.0))
-    color = balance_color(remaining / result["unit"], threshold)
+    if account.get("quota_remind_threshold") is not None:
+        threshold = max(0, account["quota_remind_threshold"]) / result["unit"]
+    color = balance_color(platform_balance(result), threshold)
+    if account.get("status", 1) != 1:
+        color = COLOR_BAD
+    warning = result.get("warning")
+    if warning and color == COLOR_OK:
+        color = COLOR_WARN
 
     # Top-level row: aligned name + balance, colored by the low-balance threshold.
-    line(f"{col(result['name'], name_width)}  {money_of(result, remaining)}", color=color, font=MONO, size=SIZE_BODY)
-
-    render_account(result)
-    render_today(result)
-    render_usage(result)
-    render_recent(result)
-    if result.get("tokens"):
-        sep(level=1)
-        render_tokens(result)
+    mark = " ⚠️" if warning else ""
+    line(f"{col(result['name'], name_width)}  {money_of(result, remaining)}{mark}",
+         color=color, font=MONO, size=SIZE_BODY)
+    if warning:
+        line(warning, level=1, color=COLOR_WARN)
+    try:
+        render_account(result)
+        render_today(result)
+        render_usage(result)
+        render_recent(result)
+        if "tokens" in result and result["tokens"] != []:
+            sep(level=1)
+            render_tokens(result)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        line("Platform details contain invalid data", level=1, color=COLOR_WARN)
 
     sep(level=1)
-    if result["base_url"]:
-        line("Open console", level=1, href=result["base_url"])
-    version = (result.get("status") or {}).get("version")
-    if version:
-        line(f"new-api {version}", level=1, color=COLOR_MUTED)
+    render_platform_links(result)
 
 
 def render_menu_bar(results, display):
@@ -639,49 +993,52 @@ def render_menu_bar(results, display):
     symbol = display.get("currency_symbol", "$")
     # Accept both the new short names and the v0.2 long aliases.
     aliases = {"total_balance": "total", "lowest_balance": "lowest", "platform_count": "count", "icon_only": "icon"}
-    mode = aliases.get(display.get("menu_bar", "total"), display.get("menu_bar", "total"))
+    mode = display.get("menu_bar", "recent")
+    mode = aliases.get(mode, mode)
     ok_results = [res for res in results if res["ok"]]
-    warn = " ⚠️" if any(not res["ok"] for res in results) else ""
+    warn = " ⚠️" if any(not res["ok"] or res.get("warning") for res in results) else ""
 
     if mode == "icon":
-        line(f"QuotaBar{warn}", sfimage=MENUBAR_ICON)
+        line(f"QuotaBar{warn}")
         return
     if mode == "count":
-        line(f"{len(results)}{warn}", sfimage=MENUBAR_ICON)
+        line(f"{len(results)}{warn}")
         return
-    if mode == "platform":
+
+    chosen = None
+    if mode == "recent" and ok_results:
+        chosen = ok_results[0]
+    elif mode == "platform":
         target = display.get("menu_bar_platform", "")
         chosen = next((res for res in ok_results if res["name"] == target), None)
-        if chosen:
-            line(f"{chosen.get('symbol', symbol)}{platform_balance(chosen):.2f}{warn}", sfimage=MENUBAR_ICON)
-            return
-        # Configured platform missing/errored: fall through to total.
-    if mode == "lowest" and ok_results:
-        low = min(ok_results, key=platform_balance)
-        label = f"{low['name']} {low.get('symbol', symbol)}{platform_balance(low):.2f}{warn}"
-        line(label, sfimage=MENUBAR_ICON)
-        return
-    # total (default)
-    if ok_results:
+    elif mode == "lowest" and ok_results:
+        chosen = min(ok_results, key=platform_balance)
+
+    if chosen:
+        abbreviation = platform_abbreviation(chosen["name"])
+        line(f"{abbreviation} {chosen.get('symbol', symbol)}{platform_balance(chosen):.2f}{warn}")
+    elif ok_results:
         total = sum(platform_balance(res) for res in ok_results)
-        line(f"{symbol}{total:.2f}{warn}", sfimage=MENUBAR_ICON)
+        line(f"{symbol}{total:.2f}{warn}")
     else:
-        line(f"QuotaBar{warn}", sfimage=MENUBAR_ICON)
+        line(f"QuotaBar{warn}")
 
 
 def render(config):
     """Render the full menu (menu bar header + per-platform body + footer)."""
     display = config.get("display", {}) or {}
-    platforms = [plat for plat in config.get("platforms", []) if plat.get("enabled", True)]
+    platforms = [plat for plat in config.get("platforms", [])
+                 if not isinstance(plat, dict) or plat.get("enabled", True)]
 
     if not platforms:
-        line("QuotaBar", sfimage=MENUBAR_ICON)
+        line("QuotaBar")
         sep()
         line("No enabled platforms in config", color=COLOR_WARN)
         line("Edit config", bash="/usr/bin/open", param0="-t", param1=config_path(), terminal=False)
         return
 
     results = [fetch_platform(plat, display) for plat in platforms]
+    results.sort(key=lambda result: result.get("last_used", 0), reverse=True)
 
     render_menu_bar(results, display)
 
@@ -700,10 +1057,12 @@ def render(config):
         line(f"Total balance: {symbol}{total:.2f}", font=MONO, size=SIZE_BODY)
         today_results = [res for res in ok_results if res.get("today") is not None]
         if today_results:
-            today_total = sum(
-                res["today"].get("quota", 0) / res.get("unit", DEFAULT_QUOTA_PER_UNIT) for res in today_results
-            )
-            line(f"Today usage: {symbol}{today_total:.2f}", font=MONO, size=SIZE_BODY)
+            try:
+                today_total = sum(res["today"].get("quota", 0) / res["unit"] for res in today_results)
+            except (AttributeError, TypeError):
+                line("Today usage unavailable", color=COLOR_MUTED)
+            else:
+                line(f"Today usage: {symbol}{today_total:.2f}", font=MONO, size=SIZE_BODY)
     line("Refresh", refresh=True)
     line("Edit config", bash="/usr/bin/open", param0="-t", param1=config_path(), terminal=False)
     line("Documentation", href=REPO_URL)
@@ -731,7 +1090,7 @@ def main(argv):
         render(config)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Never let the menu bar go blank: surface the error as a menu instead.
-        line("QuotaBar ⚠️", sfimage=MENUBAR_ICON)
+        line("QuotaBar ⚠️")
         sep()
         line("Plugin error", color=COLOR_BAD)
         line(sanitize(exc), color=COLOR_MUTED)

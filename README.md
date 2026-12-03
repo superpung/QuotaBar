@@ -4,12 +4,11 @@ English · [简体中文](README.zh-CN.md)
 # QuotaBar
 
 A macOS menu bar plugin to watch your balance, usage, logs and API tokens across
-multiple [new-api](https://github.com/QuantumNous/new-api) platforms at a glance.
+[new-api](https://github.com/QuantumNous/new-api) and custom platforms.
 
-new-api is a self-hostable LLM API gateway ("中转站"). If you run accounts on
-several new-api deployments, QuotaBar keeps them all in your menu bar — much like
-[CodexBar](https://github.com/steipete/CodexBar) does for Codex/Claude, but for
-new-api relays.
+new-api is a self-hostable LLM API gateway ("中转站"). QuotaBar keeps multiple
+gateway accounts in one menu, similar to how [CodexBar](https://github.com/steipete/CodexBar)
+tracks Codex and Claude usage.
 
 It is a single dependency-free Python file built on
 [SwiftBar](https://github.com/swiftbar/SwiftBar) — read it before trusting it
@@ -19,11 +18,13 @@ with your tokens.
 
 ## Features
 
-- Menu bar shows the total balance across platforms, or one chosen platform.
+- The menu bar shows the most recently used platform's abbreviation and balance.
+  The dropdown lists platforms from most to least recently used.
 - Per platform: remaining and used quota, request count, group.
-- Today's spend with RPM/TPM, a 7-day sparkline, and the month-to-date total.
-- Recent activity (model, cost, tokens, age) and API tokens with expiry.
-- Currency, quota unit and platform name auto-detected from each server.
+- For new-api platforms, today's spend with RPM/TPM, a 7-day sparkline,
+  month-to-date usage, and recent activity.
+- API tokens with expiry on supported platforms.
+- Currency, quota unit and platform name auto-detected from new-api servers.
 - Errors are isolated per platform, so one relay being down never blanks the menu.
 
 ## Screenshot
@@ -44,7 +45,7 @@ This installs SwiftBar (via Homebrew, if it isn't already there), drops the
 plugin into your SwiftBar folder, creates a starter config and opens it for you
 to fill in. Re-run it any time to upgrade — it never overwrites your config.
 
-Then add at least one platform to the config:
+For a new-api platform, fill in these fields in the config:
 - `base_url` — e.g. `https://relay.example.com`
 - `user_id` — your numeric user id (on the console settings page)
 - `access_token` — a System Access Token from *personal settings → Generate
@@ -68,12 +69,20 @@ quick installer, set `QUOTABAR_REFRESH=1m` before running to do the same.
 
 ## Configuration
 
-`quota_per_unit` and `currency_symbol` are optional — they are auto-detected from
-each server's `/api/status`. A minimal platform entry is just `base_url`,
-`user_id` and `access_token`. See [`config.example.json`](config.example.json).
+Each entry in `platforms` selects an adapter through `type`. Entries with no
+`type` use `new-api`. For those entries, `quota_per_unit` and `currency_symbol`
+are optional and auto-detected from `/api/status`. See [the example config](config.example.json).
 
-The menu bar shows the total balance by default. To show one platform instead,
-set `menu_bar` to `platform` and `menu_bar_platform` to its name.
+To add AIHubMix, enable its entry in the sample config or append this object to
+`platforms`. QuotaBar reads the Manage Key from `AIHUBMIX_TOKEN` or your existing
+`~/.aihubmix/config.json`. See [the configuration reference](docs/DEVELOPMENT.md#aihubmix).
+
+```json
+{"type": "aihubmix", "name": "AIHubMix"}
+```
+
+The default `menu_bar` mode is `recent`. Set it to `total` for the combined balance,
+or set it to `platform` and fill in `menu_bar_platform` to pin a platform by name.
 
 ## Requirements
 

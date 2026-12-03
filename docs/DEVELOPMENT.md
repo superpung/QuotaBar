@@ -29,12 +29,13 @@ per platform.
    python3 plugin/quotabar.5m.py --init
    # writes ~/.config/quotabar/config.json (mode 0600)
    ```
-3. For each platform, get credentials from its web console:
+3. For each new-api platform, get credentials from its web console:
    - **User ID**: shown on the personal/settings page.
    - **System Access Token**: personal settings → *Generate System Access Token*
      (this is **not** your `sk-...` relay key). API equivalent:
      `GET /api/user/self/token`.
-4. Fill in `base_url`, `user_id`, `access_token` for each platform.
+4. Fill in `base_url`, `user_id`, and `access_token` for each new-api platform.
+   For custom platforms, use the configuration for the corresponding adapter.
 5. Symlink (or copy) the plugin into your SwiftBar plugin folder:
    ```bash
    ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/path/to/SwiftBar/Plugins/quotabar.5m.py"
@@ -47,17 +48,18 @@ per platform.
 ```jsonc
 {
   "display": {
-    "menu_bar": "total",            // total | platform | lowest | count | icon
+    "menu_bar": "recent",           // recent | total | platform | lowest | count | icon
     "menu_bar_platform": "",        // platform name to show when menu_bar == "platform"
     "currency_symbol": "$",
     "low_balance_threshold": 5.0,   // remaining below this (currency) shows orange
-    "recent_logs": 5,               // rows per platform (0 disables)
+    "recent_logs": 5,               // rows per platform (0 hides the rows)
     "show_tokens": true,
     "show_sparkline": true,         // 7-day spend sparkline
     "sparkline_days": 7
   },
   "platforms": [
     {
+      "type": "new-api",                 // optional; default for existing configs
       "name": "My Relay",                 // optional; falls back to server system_name
       "base_url": "https://relay.example.com",
       "user_id": 42,
@@ -70,19 +72,24 @@ per platform.
 }
 ```
 
-A minimal platform entry is just `base_url`, `user_id`, `access_token` (plus an
-optional `name`). `quota_per_unit`, `currency_symbol` and the display name are
-read from the server's public `/api/status` when omitted; explicit config always
-wins. Precedence for each: **platform config → `/api/status` → global `display`
-default → built-in default**.
+A minimal new-api entry has `base_url`, `user_id`, and `access_token`.
+Omitted platform settings use values from the public `/api/status` where available.
+Precedence is platform config → `/api/status` → global display settings → built-in defaults.
 
 Menu-bar modes (`display.menu_bar`):
-- `total` (default) — sum of remaining balance across platforms.
+- `recent` (default) — abbreviation and balance of the most recently used platform.
+- `total` — sum of remaining balance across platforms in a common currency.
 - `platform` — a single platform's balance; choose it with `menu_bar_platform`
   (matched by `name`). Falls back to `total` if that platform is missing/errored.
 - `lowest` — the platform closest to empty (early warning).
 - `count` — number of platforms.
-- `icon` — just the QuotaBar icon.
+- `icon` — just the QuotaBar label.
+
+The dropdown always lists platforms by latest usage. Platforms with the same
+timestamp or with unknown activity keep their relative configuration order.
+new-api uses the latest consumption record and falls back to token access times.
+AIHubMix uses token access times. Hiding log or token rows still allows the
+adapter to read timestamps for sorting.
 
 The v0.2 names (`total_balance`, `lowest_balance`, `platform_count`,
 `icon_only`) are still accepted as aliases.
@@ -91,6 +98,34 @@ Config path resolution: `$QUOTABAR_CONFIG` → `$XDG_CONFIG_HOME/quotabar/config
 → `~/.config/quotabar/config.json`.
 
 Other env vars: `QUOTABAR_TIMEOUT` (HTTP timeout seconds, default `10`).
+
+### AIHubMix
+
+```json
+{"type": "aihubmix", "name": "AIHubMix"}
+```
+
+QuotaBar uses the Manage Key in `AIHUBMIX_TOKEN` and falls back to the saved
+login in `~/.aihubmix/config.json`. The official CLI is one way to set up that
+login with `aihubmix login`. QuotaBar sends the read-only requests directly with
+Python's standard library. [AIHubMix CLI documentation](https://docs.aihubmix.com/cn/api/aihubmix-cli)
+
+Optional fields for this adapter
+
+- `proxy_url` sets an HTTP proxy for this platform. Use `http://127.0.0.1:7890`
+  to match the standalone AIHubMix plugin's proxy.
+- `token_env` selects an environment variable holding this account's Manage Key.
+  QuotaBar reports a configuration error if the named variable is empty.
+- `credentials_file` points to a CLI-format JSON file for a different account.
+  Given both fields, `token_env` supplies the key.
+- `base_url` overrides the AIHubMix API address. The default is the HTTPS address
+  in the credential file or `https://aihubmix.com`.
+
+The adapter displays USD balances, cumulative usage, request counts, API tokens,
+and available model counts. The shared `show_tokens` setting controls token row
+visibility. Failed account queries can display the last successful snapshot with a
+cache warning. The model count is reused for six hours. Authentication and
+permission failures for a query disable its cache fallback.
 
 ## Running and debugging
 
@@ -119,9 +154,11 @@ spec = importlib.util.spec_from_file_location("plug", "plugin/quotabar.5m.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 
 m.api_get = lambda platform, route, params=None: {
+    "/api/status": {},
     "/api/user/self": {"quota": 6234567, "used_quota": 1200000,
                        "request_count": 4821, "group": "vip", "username": "alice"},
     "/api/log/self/stat": {"quota": 85000, "rpm": 12, "tpm": 3400},
+    "/api/data/self": [],
     "/api/log/self": {"items": []},
     "/api/token/": {"items": []},
 }[route]

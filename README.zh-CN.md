@@ -3,13 +3,11 @@
 
 # QuotaBar
 
-一个 macOS 菜单栏插件，让你一眼查看多个
-[new-api](https://github.com/QuantumNous/new-api) 平台的额度、用量、日志和 API 令牌。
+一个 macOS 菜单栏插件，用于查看 [new-api](https://github.com/QuantumNous/new-api)
+和自定义平台的额度、用量、日志和 API 令牌。
 
-new-api 是可自部署的 LLM API 网关（中转站）。如果你同时使用多个 new-api 部署，
-QuotaBar 会把它们都放进菜单栏——就像
-[CodexBar](https://github.com/steipete/CodexBar) 之于 Codex/Claude，只不过 QuotaBar
-面向 new-api 中转站。
+new-api 是可自部署的 LLM API 网关（中转站）。QuotaBar 可以在一个菜单里显示多个
+网关账户，类似 [CodexBar](https://github.com/steipete/CodexBar) 查看 Codex 和 Claude 的用量。
 
 它是基于 [SwiftBar](https://github.com/swiftbar/SwiftBar) 的单个零依赖 Python 文件——
 在把令牌交给它之前，你可以先把它读一遍。
@@ -18,11 +16,11 @@ QuotaBar 会把它们都放进菜单栏——就像
 
 ## 功能
 
-- 菜单栏显示所有平台的总额度，或某个指定平台的额度。
+- 菜单栏显示最近使用的平台缩写和余额，下拉列表按最近使用时间排序。
 - 每个平台的剩余 / 已用额度、请求数、分组。
-- 今日消费及 RPM/TPM、近 7 天迷你折线图、本月累计消费。
-- 最近活动（模型、花费、token、时间）和带过期时间的 API 令牌。
-- 货币符号、额度单位、平台名称从各服务器自动识别。
+- new-api 平台的今日消费及 RPM/TPM、近 7 天迷你折线图、本月累计消费和最近活动。
+- 在提供令牌信息的平台上查看 API 令牌及过期时间。
+- 从 new-api 服务器自动识别货币符号、额度单位和平台名称。
 - 按平台隔离错误，某个中转站挂掉不会让整个菜单变空。
 
 ## 截图
@@ -42,7 +40,7 @@ curl -fsSL https://github.com/superpung/QuotaBar/releases/latest/download/instal
 脚本会自动安装 SwiftBar（若未安装，用 Homebrew）、把插件放进 SwiftBar 插件文件夹、
 生成一份初始配置并打开供你填写。之后随时重新运行即可升级——不会覆盖你的配置。
 
-随后在配置里至少填入一个平台：
+配置 new-api 平台时，填写以下字段：
 - `base_url`：例如 `https://relay.example.com`
 - `user_id`：你的数字用户 ID（在控制台个人设置页可见）
 - `access_token`：在*个人设置 → 生成系统访问令牌*获取的系统访问令牌
@@ -66,12 +64,20 @@ ln -s "$(pwd)/plugin/quotabar.5m.py" "$HOME/<你的-SwiftBar-插件文件夹>/qu
 
 ## 配置
 
-`quota_per_unit` 和 `currency_symbol` 是可选的——会从各服务器的 `/api/status`
-自动识别。最简配置只需 `base_url`、`user_id`、`access_token`，完整选项见
-[`config.example.json`](config.example.json)。
+`platforms` 中的每一项通过 `type` 选择适配器，省略时默认为 `new-api`。new-api
+平台的 `quota_per_unit` 和 `currency_symbol` 可从 `/api/status` 自动识别。
+完整示例见 [配置模板](config.example.json)。
 
-菜单栏默认显示总额度。若只想显示某一个平台，把 `menu_bar` 设为 `platform`，
-并把 `menu_bar_platform` 设为该平台名称。
+要接入 AIHubMix，启用示例配置中的对应项，或把下面这项加入 `platforms` 数组。
+QuotaBar 从 `AIHUBMIX_TOKEN` 环境变量或已有的 `~/.aihubmix/config.json` 读取 Manage Key。
+代理和多账户的配置见 [开发文档](docs/DEVELOPMENT.md#aihubmix)。
+
+```json
+{"type": "aihubmix", "name": "AIHubMix"}
+```
+
+`menu_bar` 默认为 `recent`。设为 `total` 可显示总额度，设为 `platform` 并填写
+`menu_bar_platform` 可固定显示指定平台。
 
 ## 环境要求
 

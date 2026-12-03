@@ -1,6 +1,6 @@
 {
   "display": {
-    "menu_bar": "total",
+    "menu_bar": "recent",
     "menu_bar_platform": "",
     "currency_symbol": "$",
     "low_balance_threshold": 5.0,
@@ -25,6 +25,11 @@
       "access_token": "PUT-YOUR-SYSTEM-ACCESS-TOKEN-HERE",
       "enabled": false,
       "currency_symbol": "$"
+    },
+    {
+      "type": "aihubmix",
+      "name": "AIHubMix",
+      "enabled": false
     }
   ]
 }
