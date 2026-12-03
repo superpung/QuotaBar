@@ -81,6 +81,10 @@ To add AIHubMix, enable its entry in the sample config or append this object to
 {"type": "aihubmix", "name": "AIHubMix"}
 ```
 
+To add DeepSeek, use `type: "deepseek"` and supply an API key through
+`DEEPSEEK_API_KEY` or `api_key` in your local config. The dropdown shows the
+available, granted, and topped-up balances. [DeepSeek configuration](docs/DEVELOPMENT.md#deepseek)
+
 The default `menu_bar` mode is `recent`. Set it to `total` for the combined balance,
 or set it to `platform` and fill in `menu_bar_platform` to pin a platform by name.
 

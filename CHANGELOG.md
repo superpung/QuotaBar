@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - Platform adapters selected by `platforms[].type`, with AIHubMix account
   balances, API tokens, and available model counts in the shared menu.
+- DeepSeek account balance support for USD and CNY.
 - One-click `install.sh`, attached to every release. It installs SwiftBar (if
   needed), drops the plugin into your SwiftBar folder, scaffolds a config and
   refreshes — `curl -fsSL .../releases/latest/download/install.sh | bash`. A
@@ -17,6 +18,7 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 - Show the most recently used platform's abbreviation and balance in the menu
   bar by default, and sort the dropdown by most recent usage.
+- Group the total balance by displayed currency.
 
 ## [0.5.0] - 2026-06-01
 

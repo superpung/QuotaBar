@@ -30,6 +30,11 @@
       "type": "aihubmix",
       "name": "AIHubMix",
       "enabled": false
+    },
+    {
+      "type": "deepseek",
+      "name": "DeepSeek",
+      "enabled": false
     }
   ]
 }

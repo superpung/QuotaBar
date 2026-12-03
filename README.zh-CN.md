@@ -76,6 +76,10 @@ QuotaBar 从 `AIHUBMIX_TOKEN` 环境变量或已有的 `~/.aihubmix/config.json`
 {"type": "aihubmix", "name": "AIHubMix"}
 ```
 
+接入 DeepSeek 时，将 `type` 设为 `deepseek`，通过 `DEEPSEEK_API_KEY` 环境变量或本机
+配置的 `api_key` 提供 API Key。下拉菜单会显示可用余额、赠金和充值余额。
+[DeepSeek 配置说明](docs/DEVELOPMENT.md#deepseek)
+
 `menu_bar` 默认为 `recent`。设为 `total` 可显示总额度，设为 `platform` 并填写
 `menu_bar_platform` 可固定显示指定平台。
 

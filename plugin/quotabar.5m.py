@@ -112,6 +112,7 @@ EXAMPLE_CONFIG = {
             "enabled": True,
         },
         {"type": "aihubmix", "name": "AIHubMix", "enabled": False},
+        {"type": "deepseek", "name": "DeepSeek", "enabled": False},
     ],
 }
 
@@ -164,8 +165,8 @@ def api_request(base_url, route, params):
     return req
 
 
-def request_data(req, open_url, *, show_error_details=True):
-    """Return the data from a management API response envelope."""
+def request_json(req, open_url, *, show_error_details=True):
+    """Read a JSON object from a provider API."""
     try:
         with open_url(req, timeout=HTTP_TIMEOUT) as resp:
             raw = resp.read().decode("utf-8", "replace")
@@ -182,6 +183,12 @@ def request_data(req, open_url, *, show_error_details=True):
 
     if not isinstance(body, dict):
         raise ApiError("invalid API response")
+    return body
+
+
+def request_data(req, open_url, *, show_error_details=True):
+    """Return the data from a management API response envelope."""
+    body = request_json(req, open_url, show_error_details=show_error_details)
     if body.get("success") is not True:
         message = body.get("message") if show_error_details else None
         raise ApiError(message or "request failed")
@@ -391,10 +398,10 @@ def aihubmix_get(base_url, token, open_url, route, params=None):
     return request_data(req, open_url, show_error_details=False)
 
 
-def aihubmix_quota(value):
+def finite_amount(value):
     number = float(value)
     if isinstance(value, bool) or not math.isfinite(number):
-        raise ValueError("Invalid quota")
+        raise ValueError("Invalid amount")
     return number
 
 
@@ -417,8 +424,8 @@ def aihubmix_fields(data, fields):
 
 def aihubmix_account(data):
     account = aihubmix_fields(data, {
-        "quota": aihubmix_quota, "used_quota": aihubmix_quota,
-        "quota_remind_threshold": aihubmix_quota, "request_count": aihubmix_integer,
+        "quota": finite_amount, "used_quota": finite_amount,
+        "quota_remind_threshold": finite_amount, "request_count": aihubmix_integer,
         "status": aihubmix_integer, "username": sanitize, "display_name": sanitize, "group": sanitize,
     })
     if "quota" not in account or account.get("request_count", 0) < 0:
@@ -435,8 +442,8 @@ def aihubmix_tokens(data):
     for item in data[:AIHUBMIX_KEY_LIMIT]:
         token = aihubmix_fields(item, {
             "name": sanitize, "status": aihubmix_integer, "expired_time": aihubmix_integer,
-            "accessed_time": aihubmix_integer, "used_quota": aihubmix_quota,
-            "remain_quota": aihubmix_quota, "models": sanitize,
+            "accessed_time": aihubmix_integer, "used_quota": finite_amount,
+            "remain_quota": finite_amount, "models": sanitize,
         })
         token["unlimited_quota"] = item.get("unlimited_quota") is True or token.get("remain_quota") == -1
         tokens.append(token)
@@ -567,8 +574,47 @@ def fetch_aihubmix(platform, display, result):
         result.pop("tokens", None)
 
 
+DEEPSEEK_CURRENCY_SYMBOLS = {"USD": "$", "CNY": "¥"}
+
+
+def fetch_deepseek(platform, _display, result):
+    """Fill the platform result from DeepSeek's official balance endpoint."""
+    result.update(name=platform.get("name") or "DeepSeek", console_url="https://platform.deepseek.com/")
+    key = platform.get("api_key") or os.environ.get("DEEPSEEK_API_KEY", "")
+    if not isinstance(key, str) or not key.strip():
+        raise ApiError("Set DEEPSEEK_API_KEY or configure api_key")
+
+    req = api_request("https://api.deepseek.com", "/user/balance", None)
+    req.add_unredirected_header("Authorization", f"Bearer {key.strip()}")
+    try:
+        data = request_json(req, urllib.request.urlopen, show_error_details=False)
+    except ApiError as exc:
+        if exc.status in (401, 403):
+            raise ApiError("DeepSeek rejected the API key") from exc
+        raise
+
+    available, infos = data.get("is_available"), data.get("balance_infos")
+    if not isinstance(available, bool) or not isinstance(infos, list):
+        raise ApiError("Invalid DeepSeek balance response")
+    balances, granted, topped_up = {}, {}, {}
+    try:
+        for info in infos:
+            symbol = DEEPSEEK_CURRENCY_SYMBOLS[info["currency"]]
+            if symbol in balances:
+                raise ValueError("Duplicate currency")
+            balances[symbol] = finite_amount(info["total_balance"])
+            if info.get("granted_balance") is not None:
+                granted[symbol] = finite_amount(info["granted_balance"])
+            if info.get("topped_up_balance") is not None:
+                topped_up[symbol] = finite_amount(info["topped_up_balance"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ApiError("Invalid DeepSeek balance response") from exc
+    result["balances"] = balances
+    result["account"] = {"available": available, "granted_balances": granted, "topped_up_balances": topped_up}
+
+
 # All adapters populate the result fields consumed by the shared menu.
-PLATFORM_FETCHERS = {"new-api": fetch_new_api, "aihubmix": fetch_aihubmix}
+PLATFORM_FETCHERS = {"new-api": fetch_new_api, "aihubmix": fetch_aihubmix, "deepseek": fetch_deepseek}
 
 
 def fetch_platform(platform, display):
@@ -586,8 +632,7 @@ def fetch_platform(platform, display):
         return dict(result, error=f"Unsupported platform type: {sanitize(kind)}")
     try:
         fetch(platform, display, result)
-        balance = platform_balance(result)
-        if not math.isfinite(balance):
+        if not all(math.isfinite(value) for value in balance_amounts(result).values()):
             raise ValueError("Invalid balance")
     except ApiError as exc:
         result["error"] = str(exc)
@@ -761,16 +806,45 @@ def money_of(result, quota):
     return fmt_money(quota, result.get("unit", DEFAULT_QUOTA_PER_UNIT), result.get("symbol", "$"))
 
 
-def balance_color(remaining_usd, threshold):
+def balance_color(remaining, threshold):
     """Pick the color for a balance based on the low-balance threshold."""
-    if remaining_usd <= 0:
+    if remaining <= 0:
         return COLOR_BAD
-    return COLOR_OK if remaining_usd >= threshold else COLOR_WARN
+    return COLOR_OK if remaining >= threshold else COLOR_WARN
 
 
-def platform_balance(result):
-    """Remaining balance of one result in its configured currency."""
-    return result["account"].get("quota", 0) / result.get("unit", DEFAULT_QUOTA_PER_UNIT)
+def balance_amounts(result):
+    """Remaining amounts by display currency for one platform."""
+    if "balances" in result:
+        return result["balances"]
+    amount = result["account"].get("quota", 0) / result.get("unit", DEFAULT_QUOTA_PER_UNIT)
+    return {result.get("symbol", "$"): amount}
+
+
+def total_amounts(results):
+    totals = defaultdict(float)
+    for result in results:
+        for symbol, amount in balance_amounts(result).items():
+            totals[symbol] += amount
+    return totals
+
+
+def format_amounts(amounts, fixed_cents=False):
+    if fixed_cents:
+        labels = (f"{symbol}{amount:.2f}" for symbol, amount in amounts.items())
+    else:
+        labels = (fmt_money(amount, 1, symbol) for symbol, amount in amounts.items())
+    return " · ".join(labels) or "—"
+
+
+def lowest_balance_platform(results, preferred_symbol):
+    amounts = [(result, balance_amounts(result)) for result in results]
+    symbols = dict.fromkeys(symbol for _, balances in amounts for symbol in balances)
+    symbol = preferred_symbol if preferred_symbol in symbols else next(iter(symbols), None)
+    if symbol is None:
+        return None
+    return min(((result, balances[symbol]) for result, balances in amounts if symbol in balances),
+               key=lambda item: item[1])[0]
 
 
 def platform_abbreviation(name):
@@ -815,7 +889,13 @@ def render_no_config(error):
 def render_account(result):
     """Render the remaining/used/requests/group/user block."""
     user = result["account"]
-    line(f"Remaining: {money_of(result, user.get('quota', 0))}", level=1, font=MONO, size=SIZE_BODY)
+    line(f"Remaining: {format_amounts(balance_amounts(result))}", level=1, font=MONO, size=SIZE_BODY)
+    for label, field in (("Granted balance", "granted_balances"), ("Topped-up balance", "topped_up_balances")):
+        amounts = user.get(field)
+        if amounts:
+            line(f"{label}: {format_amounts(amounts)}", level=1, font=MONO, size=SIZE_BODY)
+    if user.get("available") is False:
+        line("Insufficient balance for API calls", level=1, color=COLOR_BAD)
     used, requests = user.get("used_quota"), user.get("request_count")
     if used is not None:
         line(f"Used: {money_of(result, used)}", level=1, font=MONO, size=SIZE_BODY)
@@ -956,12 +1036,12 @@ def render_platform(result, display, name_width):
         return
 
     account = result["account"]
-    remaining = account.get("quota", 0)
+    balances = balance_amounts(result)
     threshold = float(display.get("low_balance_threshold", 5.0))
     if account.get("quota_remind_threshold") is not None:
         threshold = max(0, account["quota_remind_threshold"]) / result["unit"]
-    color = balance_color(platform_balance(result), threshold)
-    if account.get("status", 1) != 1:
+    color = balance_color(max(balances.values(), default=0), threshold)
+    if account.get("status", 1) != 1 or account.get("available") is False:
         color = COLOR_BAD
     warning = result.get("warning")
     if warning and color == COLOR_OK:
@@ -969,7 +1049,7 @@ def render_platform(result, display, name_width):
 
     # Top-level row: aligned name + balance, colored by the low-balance threshold.
     mark = " ⚠️" if warning else ""
-    line(f"{col(result['name'], name_width)}  {money_of(result, remaining)}{mark}",
+    line(f"{col(result['name'], name_width)}  {format_amounts(balances)}{mark}",
          color=color, font=MONO, size=SIZE_BODY)
     if warning:
         line(warning, level=1, color=COLOR_WARN)
@@ -1012,14 +1092,15 @@ def render_menu_bar(results, display):
         target = display.get("menu_bar_platform", "")
         chosen = next((res for res in ok_results if res["name"] == target), None)
     elif mode == "lowest" and ok_results:
-        chosen = min(ok_results, key=platform_balance)
+        chosen = lowest_balance_platform(ok_results, symbol)
 
     if chosen:
         abbreviation = platform_abbreviation(chosen["name"])
-        line(f"{abbreviation} {chosen.get('symbol', symbol)}{platform_balance(chosen):.2f}{warn}")
+        balance = format_amounts(balance_amounts(chosen), fixed_cents=True)
+        line(f"{abbreviation} {balance}{warn}")
     elif ok_results:
-        total = sum(platform_balance(res) for res in ok_results)
-        line(f"{symbol}{total:.2f}{warn}")
+        total = format_amounts(total_amounts(ok_results), fixed_cents=True)
+        line(f"{total}{warn}")
     else:
         line(f"QuotaBar{warn}")
 
@@ -1053,8 +1134,8 @@ def render(config):
     ok_results = [res for res in results if res["ok"]]
     sep()
     if ok_results:
-        total = sum(platform_balance(res) for res in ok_results)
-        line(f"Total balance: {symbol}{total:.2f}", font=MONO, size=SIZE_BODY)
+        total = format_amounts(total_amounts(ok_results), fixed_cents=True)
+        line(f"Total balance: {total}", font=MONO, size=SIZE_BODY)
         today_results = [res for res in ok_results if res.get("today") is not None]
         if today_results:
             try:

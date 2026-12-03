@@ -22,7 +22,7 @@ of the fields they display so an intermittent failure can show cached values.
 | Section            | Responsibility                                             |
 | ------------------ | ---------------------------------------------------------- |
 | Constants/config   | Paths, colors, `EXAMPLE_CONFIG`, `load_config`, `--init`.  |
-| HTTP client        | `request_data()` reads the shared API response envelope.    |
+| HTTP client        | `request_json()` reads a provider API response.              |
 | Platform adapters  | `fetch_platform()` dispatches through `PLATFORM_FETCHERS`.  |
 | Formatting helpers | `fmt_money`, `fmt_int`, `fmt_age`, `sanitize`.             |
 | Rendering          | `line`, `sep`, `render_*` — emit SwiftBar lines.           |
@@ -89,8 +89,9 @@ comes from the platform's display name.
 ## Provider results
 
 Adapters populate the result with a display `name`, a quota conversion `unit`,
-a currency `symbol`, and an `account` containing `quota`. The renderer derives
-the platform row, menu-bar amount, and totals from these fields. Adapters can
+a currency `symbol`, and an `account` containing `quota`. Adapters that return
+money directly can supply `balances` as a map from currency symbols to amounts.
+The renderer groups those amounts by displayed currency when totaling balances. Adapters can
 also supply `used_quota`, `request_count`, and other account fields, plus
 `today`, `logs`, `series`, `month_total`, `tokens`, `model_count`, and links at
 the result level. The optional `last_used` Unix timestamp drives dropdown order
@@ -123,6 +124,12 @@ The adapter caches only display fields, with files scoped by API address and
 credential. It shows a warning with a cached account after a transient failure.
 The credential and API key values are excluded from the cache contents.
 [AIHubMix CLI endpoint implementation](https://github.com/AIhubmix/platfrom-cli/blob/main/internal/api/endpoints.go)
+
+### DeepSeek
+
+`GET /user/balance` on the official DeepSeek API returns a JSON object with
+account availability and one or more currency balances. The adapter maps these
+to the shared balance and account fields. [DeepSeek balance API](https://api-docs.deepseek.com/api/get-user-balance/)
 
 ## Why Python (vs shell/Swift)
 

@@ -78,10 +78,11 @@ Precedence is platform config → `/api/status` → global display settings → 
 
 Menu-bar modes (`display.menu_bar`):
 - `recent` (default) — abbreviation and balance of the most recently used platform.
-- `total` — sum of remaining balance across platforms in a common currency.
+- `total` — sum of remaining balances, grouped by displayed currency.
 - `platform` — a single platform's balance; choose it with `menu_bar_platform`
   (matched by `name`). Falls back to `total` if that platform is missing/errored.
-- `lowest` — the platform closest to empty (early warning).
+- `lowest` — the platform with the lowest balance in the display currency, or
+  the first available currency if the display currency is absent.
 - `count` — number of platforms.
 - `icon` — just the QuotaBar label.
 
@@ -126,6 +127,22 @@ and available model counts. The shared `show_tokens` setting controls token row
 visibility. Failed account queries can display the last successful snapshot with a
 cache warning. The model count is reused for six hours. Authentication and
 permission failures for a query disable its cache fallback.
+
+### DeepSeek
+
+```json
+{"type": "deepseek", "name": "DeepSeek"}
+```
+
+Set `DEEPSEEK_API_KEY` in SwiftBar's environment or add `api_key` to this entry
+in your local config. The per-platform `api_key` takes precedence.
+
+DeepSeek reports USD or CNY balances. QuotaBar shows the available balance,
+remaining grants, and topped-up funds in their reported currencies. The
+balance endpoint supplies no usage timestamps or daily totals, so the entry
+sorts with platforms whose activity is unknown. Use `display.menu_bar` set to
+`platform` with `menu_bar_platform` set to `DeepSeek` to pin its balance.
+[DeepSeek balance API](https://api-docs.deepseek.com/api/get-user-balance/)
 
 ## Running and debugging
 
